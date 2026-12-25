@@ -14,7 +14,7 @@ Donations are very much appreciated, but never required: ☕ [ko-fi.com/mercuryu
 
 ## Download
 
-- [Download 0.4 from Releases](../../releases/latest), or [directly from this repo](downloads/40Winks-3DS-v0.4.zip).
+- [Download 0.4 (.zip)](downloads/40Winks-3DS-v0.4.zip): `.cia` for FBI and `.3dsx` for the Homebrew Launcher.
 
 | File in the .zip | What it is | Size | SHA-256 |
 |---|---|---|---|
