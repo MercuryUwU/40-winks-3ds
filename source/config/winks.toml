@@ -1,0 +1,107 @@
+# N64Recomp config: 40 Winks (Piko Interactive 2020, NWZ4), from scratch
+# (symbols from spimdisasm's function analysis + n64sym's libultra names).
+[input]
+entrypoint = 0x80000400
+symbols_file_path = "winks.syms.toml"
+rom_file_path = "../rom.z64"
+output_func_path = "../build/RecompiledFuncs"
+functions_per_output_file = 100
+
+[patches]
+stubs = []
+ignored = []
+
+# The game's main thread busy-waits for flags that its higher-priority threads
+# clear from RCP and retrace messages (framebuffer / display-list busy flags at
+# 80128C64, the retrace counter at 801C22A0). ultramodern runs one game thread
+# at a time and switches only at libultra calls, so each of these loops waits
+# for the next outside event instead (winks_spin_wait, common/spin_wait.cpp).
+
+[[patches.hook]]
+func = "func_80001A0C"
+before_vram = 0x80001A28
+text = "if (ctx->r2 != 0) winks_spin_wait(rdram);"
+
+[[patches.hook]]
+func = "func_80001A0C"
+before_vram = 0x80001A50
+text = "if (ctx->r2 != 0) winks_spin_wait(rdram);"
+
+[[patches.hook]]
+func = "func_80001A0C"
+before_vram = 0x80001A74
+text = "if (ctx->r2 != 0) winks_spin_wait(rdram);"
+
+[[patches.hook]]
+func = "func_80001A0C"
+before_vram = 0x80001A9C
+text = "if (ctx->r2 != 0) winks_spin_wait(rdram);"
+
+[[patches.hook]]
+func = "func_80001CA0"
+before_vram = 0x80001DE8
+text = "if (ctx->r2 != 0) winks_spin_wait(rdram);"
+
+[[patches.hook]]
+func = "func_80002320"
+before_vram = 0x8000234C
+text = "if (ctx->r5 == ctx->r2) winks_spin_wait(rdram);"
+
+[[patches.hook]]
+func = "func_80002320"
+before_vram = 0x80002380
+text = "if (ctx->r5 == ctx->r2) winks_spin_wait(rdram);"
+
+[[patches.hook]]
+func = "func_80002E80"
+before_vram = 0x80002EA0
+text = "if (ctx->r2 == ctx->r3) winks_spin_wait(rdram);"
+
+# The main loop's frame limiter: back to the top until two retraces passed.
+[[patches.hook]]
+func = "func_80001CA0"
+before_vram = 0x80001D6C
+text = "if (ctx->r2 != 0) winks_spin_wait(rdram);"
+
+# 80006F70 walks its jump table (800A5F20) with a moving pointer, which the
+# recompiler does not recognise as a switch: the two cases by hand.
+[[patches.hook]]
+func = "func_80006F70"
+before_vram = 0x80006FF0
+text = "if ((uint32_t)ctx->r2 == 0x80006FF8u) goto L_80006FF8; if ((uint32_t)ctx->r2 == 0x80007018u) goto L_80007018;"
+[[patches.hook]]
+func = "func_80006F70"
+before_vram = 0x80006FF8
+text = "L_80006FF8:;"
+[[patches.hook]]
+func = "func_80006F70"
+before_vram = 0x80007018
+text = "L_80007018:;"
+
+# Test builds only: common/test_warp.cpp.
+[[patches.hook]]
+func = "func_80001CA0"
+before_vram = 0x80001CC8
+text = "WINKS_TEST_WARP_HOOK(rdram, ctx);"
+
+# The audio frame size (requested + spare - still queued) is a signed 16-bit
+# count compared unsigned: with more queued than the N64's AI ever holds, it
+# goes negative, passes the minimum check and queues ~1 GB of RAM as sound.
+# slt instead of sltu: negative counts take the game's own minimum.
+[[patches.instruction]]
+func = "func_80008C84"
+vram = 0x80008D14
+value = 0x0062182A
+
+# The save and load screens share the controller scan's state with the scan the
+# main loop runs in the background (801B8E84, asked for when the Rumble Pak
+# message is dismissed). Opened during it, they looked for the pak in another
+# port: "NO CONTROLLER PAK FOUND". They wait for it to end instead.
+[[patches.hook]]
+func = "func_8002FF80"
+before_vram = 0x8002FF80
+text = "if (MEM_W(0, (gpr)(int32_t)0x801B8E84) != 0) { ctx->r2 = 0; return; }"
+[[patches.hook]]
+func = "func_80030A38"
+before_vram = 0x80030A38
+text = "if (MEM_W(0, (gpr)(int32_t)0x801B8E84) != 0) { ctx->r2 = 0; return; }"

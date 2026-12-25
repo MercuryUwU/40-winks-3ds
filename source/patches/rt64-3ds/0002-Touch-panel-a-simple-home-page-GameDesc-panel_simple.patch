@@ -1,0 +1,70 @@
+From e5690db8c53eed464d5c5ecda2ff4da155d2be78 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 12:07:59 +0000
+Subject: [PATCH 2/3] Touch panel: a simple home page (GameDesc::panel_simple):
+ save, load, slots, screen lights
+
+---
+ src/platform/recomp3ds.h       |  3 +++
+ src/platform/settings_menu.cpp | 17 +++++++++++++++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/src/platform/recomp3ds.h b/src/platform/recomp3ds.h
+index 641fd26..3d9a71e 100644
+--- a/src/platform/recomp3ds.h
++++ b/src/platform/recomp3ds.h
+@@ -267,6 +267,9 @@ struct GameDesc {
+     // that suits the game, and the line under the title (the main controls).
+     uint32_t panel_color = 0x1C2238;
+     const char* panel_hint = nullptr;
++    // Only save, load, the slots and the screen lights on the panel's home page;
++    // the rest is on SELECT's pages, quitting on the HOME button.
++    bool panel_simple = false;
+ };
+ 
+ // Brings up the console, registers the game and runs the runtime. Returns the
+diff --git a/src/platform/settings_menu.cpp b/src/platform/settings_menu.cpp
+index ba7cbfb..76583e2 100644
+--- a/src/platform/settings_menu.cpp
++++ b/src/platform/settings_menu.cpp
+@@ -948,6 +948,7 @@ int g_panel_page = PanelHome;           // while the menu is closed
+ Page g_panel_drawn;                     // what is on the screen, for the touches
+ int g_panel_pressed = -1;               // the widget under the finger
+ const char* g_panel_hint = "";
++bool g_panel_simple = false;            // GameDesc::panel_simple
+ int g_panel_fps = -1;
+ char g_toast[44] = "";
+ u64 g_toast_until = 0;
+@@ -1007,6 +1008,21 @@ void make_home(Page& p) {
+     panel_header(p);
+     panel_status(p, 8, 24, 304, g_panel_hint);
+     constexpr int kL = 8, kR = 163, kW = 149;
++    if (g_panel_simple) {
++        p.add(kL, 44, kW, 62, kGreen, "Save", ActSave);
++        p.add(kR, 44, kW, 62, kCyan, "Load", ActLoad);
++        for (int i = 1; i <= 3; i++) {
++            snprintf(s, sizeof(s), "Slot %d: %s", i, g_slot_used[i] ? "saved" : "empty");
++            Widget& w = p.add(kL + (i - 1) * 103, 114, 98, 40, i == g_state_slot ? kAmber : kDim, s, ActSlot, i);
++            w.small_font = true;
++        }
++        snprintf(s, sizeof(s), "Top light: %s", g_brightness[0] == 0 ? "Auto" : kBrightnessNames[g_brightness[0]]);
++        p.add(kL, 162, kW, 48, kBlue, s, ActLight, 1);
++        snprintf(s, sizeof(s), "Low light: %s", g_brightness[1] == 0 ? "Auto" : kBrightnessNames[g_brightness[1]]);
++        p.add(kR, 162, kW, 48, kBlue, s, ActLight, 2);
++        p.text(8, 216, 304, 16, kSoft, "SELECT: all options", Align::Centre);
++        return;
++    }
+     p.add(kL, 44, kW, 44, kGreen, "Quick save", ActSave);
+     p.add(kR, 44, kW, 44, kCyan, "Quick load", ActLoad);
+     for (int i = 1; i <= 3; i++) {
+@@ -1398,6 +1414,7 @@ void recomp3ds::settings_menu_init(const char* base_path, const GameDesc& desc)
+     if (g_panel) {
+         recomp3ds::panel::set_background(desc.panel_color);
+         g_panel_hint = desc.panel_hint != nullptr ? desc.panel_hint : "SELECT: settings   HOME: quit";
++        g_panel_simple = desc.panel_simple;
+     }
+     const int state_page = g_panel ? recomp3ds::PageCount : PageGame;
+     g_speed_button = desc.on_vi_speed != nullptr;
+-- 
+2.43.0
+

@@ -1,0 +1,33 @@
+From ec98488e32d28c911c366938d4d13abf44b8c236 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 02:02:59 +0000
+Subject: [PATCH 1/2] Controller Pak as a kind of pak a host can report
+
+---
+ N64Recomp                                 | 2 +-
+ ultramodern/include/ultramodern/input.hpp | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/N64Recomp b/N64Recomp
+index 179a562..9affb2a 160000
+--- a/N64Recomp
++++ b/N64Recomp
+@@ -1 +1 @@
+-Subproject commit 179a5620ebbf5b024b07e90230f12f7b599875e5
++Subproject commit 9affb2a81cf9d876edf4037c13eded4fe5f76ace
+diff --git a/ultramodern/include/ultramodern/input.hpp b/ultramodern/include/ultramodern/input.hpp
+index 1dab1b8..3b5607b 100644
+--- a/ultramodern/include/ultramodern/input.hpp
++++ b/ultramodern/include/ultramodern/input.hpp
+@@ -15,7 +15,7 @@ namespace ultramodern {
+         enum class Pak {
+             None,
+             RumblePak,
+-            // ControllerPak,
++            ControllerPak,   // memory only: osMotorInit answers PFS_ERR_DEVICE
+             // TransferPak
+         };
+ 
+-- 
+2.43.0
+

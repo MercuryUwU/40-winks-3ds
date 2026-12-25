@@ -1,0 +1,381 @@
+From 2a05e30e520aa5bb1cd0e4d24bb5c0f109e1f8b1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:43:56 +0000
+Subject: [PATCH 3/3] Screen size (RenderDesc::screen_crop): the frame, or the
+ picture inside the game's own border, over the height or the whole screen
+
+The simple touch panel shows it in place of the light buttons.
+---
+ src/platform/settings_menu.cpp    | 13 ++++++++++++-
+ src/renderer/rt64_3ds.h           |  9 +++++++++
+ src/renderer/rt64_3ds_common.cpp  |  8 +++++++-
+ src/renderer/rt64_3ds_context.cpp | 27 ++++++++++++++++-----------
+ src/renderer/rt64_3ds_dl.cpp      | 20 ++++++++++++--------
+ src/renderer/rt64_3ds_dl.h        |  2 +-
+ src/renderer/rt64_3ds_record.h    |  2 ++
+ src/renderer/rt64_3ds_types.h     | 23 ++++++++++++++++++++++-
+ 8 files changed, 81 insertions(+), 23 deletions(-)
+
+diff --git a/src/platform/settings_menu.cpp b/src/platform/settings_menu.cpp
+index 76583e2..146b7ed 100644
+--- a/src/platform/settings_menu.cpp
++++ b/src/platform/settings_menu.cpp
+@@ -226,6 +226,7 @@ void apply_buttons(int) {
+ // block).
+ int g_brightness[2] = { 0, 0 };         // top, bottom
+ bool g_brightness_ours[2] = { false, false };   // a level of ours is on that screen
++const char* const kScreenSizeNames[] = { "Original", "Big", "Full" };       // Settings::screen_size
+ const char* const kBrightnessNames[] = { "System", "1", "2", "3", "4", "5" };
+ bool g_lcd_ready = false;
+ aptHookCookie g_lcd_cookie;
+@@ -949,13 +950,14 @@ Page g_panel_drawn;                     // what is on the screen, for the touche
+ int g_panel_pressed = -1;               // the widget under the finger
+ const char* g_panel_hint = "";
+ bool g_panel_simple = false;            // GameDesc::panel_simple
++bool g_screen_sizes = false;            // RenderDesc::screen_crop
+ int g_panel_fps = -1;
+ char g_toast[44] = "";
+ u64 g_toast_until = 0;
+ bool g_slot_used[4] = {};               // read when the home page opens and after a save: the card is slow
+ 
+ enum PanelAction {
+-    ActNone, ActSave, ActLoad, ActSlot, ActSpeed, ActSound, ActFrames, ActLight, ActOptions, ActQuit, ActHome, ActQuitNow, ActResume, ActClose,
++    ActNone, ActSave, ActLoad, ActSlot, ActSpeed, ActSound, ActFrames, ActLight, ActSize, ActOptions, ActQuit, ActHome, ActQuitNow, ActResume, ActClose,
+     ActTab, ActLabel, ActUp, ActDown, ActDec, ActInc,
+ };
+ 
+@@ -1016,10 +1018,16 @@ void make_home(Page& p) {
+             Widget& w = p.add(kL + (i - 1) * 103, 114, 98, 40, i == g_state_slot ? kAmber : kDim, s, ActSlot, i);
+             w.small_font = true;
+         }
++        if (g_screen_sizes) {
++            snprintf(s, sizeof(s), "Screen size: %s", kScreenSizeNames[rt64_3ds::settings().screen_size]);
++            p.add(kL, 162, kR + kW - kL, 48, kBlue, s, ActSize, 0);
++        }
++        else {
+         snprintf(s, sizeof(s), "Top light: %s", g_brightness[0] == 0 ? "Auto" : kBrightnessNames[g_brightness[0]]);
+         p.add(kL, 162, kW, 48, kBlue, s, ActLight, 1);
+         snprintf(s, sizeof(s), "Low light: %s", g_brightness[1] == 0 ? "Auto" : kBrightnessNames[g_brightness[1]]);
+         p.add(kR, 162, kW, 48, kBlue, s, ActLight, 2);
++        }
+         p.text(8, 216, 304, 16, kSoft, "SELECT: all options", Align::Centre);
+         return;
+     }
+@@ -1151,6 +1159,7 @@ void panel_act(int action, int arg) {
+                 break;
+             }
+             break;
++        case ActSize: set_row("screen_size", (rt64_3ds::settings().screen_size + 1) % 3); break;
+         case ActLight: {                // arg: 1 the top screen, 2 the touch screen, 3 both
+             const int v = (g_brightness[arg == 1 ? 0 : 1] + 1) % 6;
+             if (arg & 1) set_row("brightness_top", v);
+@@ -1427,6 +1436,8 @@ void recomp3ds::settings_menu_init(const char* base_path, const GameDesc& desc)
+     g_audio_mode = is_new_3ds ? 2 : 1;
+     add_row({ "audio_mode", "Audio", 0, 2, &g_audio_mode, kAudioNames, false, nullptr, apply_audio, PageGame, 1, nullptr });
+     g_game_name = desc.render.game_name != nullptr ? desc.render.game_name : "";
++    g_screen_sizes = desc.render.screen_crop[2] > 0.0f;
++    if (g_screen_sizes) add_row({ "screen_size", "Screen size", 0, 2, &st.screen_size, kScreenSizeNames, false, nullptr, nullptr, PageGame, 1, nullptr });
+     add_row({ "brightness_top", "Top screen brightness", 0, 5, &g_brightness[0], kBrightnessNames, false, nullptr, apply_brightness, PageGame, 1, nullptr });
+     add_row({ "brightness_bottom", "Bottom screen brightness", 0, 5, &g_brightness[1], kBrightnessNames, false, nullptr, apply_brightness, PageGame, 1, nullptr });
+     // With the HUD on the touch screen, its text is over the HUD: off by default.
+diff --git a/src/renderer/rt64_3ds.h b/src/renderer/rt64_3ds.h
+index f3d0408..b437bac 100644
+--- a/src/renderer/rt64_3ds.h
++++ b/src/renderer/rt64_3ds.h
+@@ -96,6 +96,10 @@ struct RenderDesc {
+     // as wide as a 320x240 one), its margins in its own units. 0 (the
+     // default): square pixels.
+     float display_aspect = 0.0f;
++    // The picture inside the game's own black border, as fractions of the
++    // frame: x, y, width, height (width 0: none), centred across. With it the settings menu
++    // has a screen size (Settings::screen_size).
++    float screen_crop[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+     // A game whose frame size changes while it runs (Dinosaur Planet: 320x240
+     // in play, 640x480 for its title and menus, 384x192 once): the sizes it
+     // uses. Each display list is then placed by the VI's width when it is
+@@ -444,6 +448,8 @@ const RenderDesc& render_desc();
+ size_t read_room_bytes(const ReadRoom& room);
+ // ScreenGeometry::make of render_desc()'s vi_width x vi_height (and display_aspect).
+ ScreenGeometry screen_geometry();
++// The same for a frame of w x h at a screen size (Settings::screen_size).
++ScreenGeometry screen_geometry(int w, int h, int size);
+ 
+ // The folder the renderer's one-shot input files (GFX_CAPTURE.TXT) and captures live in:
+ // the game's folder on the SD card, which the platform sets at start.
+@@ -464,6 +470,9 @@ create_null_render_context(uint8_t* rdram, ultramodern::renderer::WindowHandle w
+ // panel's gain: separation at full 3D slider = sep_slider * 0.002 * gain of
+ // the half screen width per eye (25 * 0.002 * 0.5 = 5 px each way).
+ struct Settings {
++    // RenderDesc::screen_crop's sizes: 0 the whole frame, 1 the picture at the
++    // screen's height in its own shape, 2 the picture over the whole screen.
++    int screen_size = 0;
+     // Set by the platform before the renderer starts: core 2 is not used
+     // (an Old 3DS, or the Cores row testing one), so no core-1 helpers.
+     bool no_core2 = false;
+diff --git a/src/renderer/rt64_3ds_common.cpp b/src/renderer/rt64_3ds_common.cpp
+index 93053c8..3aee975 100644
+--- a/src/renderer/rt64_3ds_common.cpp
++++ b/src/renderer/rt64_3ds_common.cpp
+@@ -28,7 +28,13 @@ FILE* rt64_3ds::data_fopen(const char* name, const char* mode) {
+ 
+ void rt64_3ds::set_render_desc(const RenderDesc& desc) { g_desc = desc; }
+ const rt64_3ds::RenderDesc& rt64_3ds::render_desc() { return g_desc; }
+-rt64_3ds::ScreenGeometry rt64_3ds::screen_geometry() { return ScreenGeometry::make((int)g_desc.vi_width, (int)g_desc.vi_height, g_desc.display_aspect); }
++rt64_3ds::ScreenGeometry rt64_3ds::screen_geometry(int w, int h, int size) {
++    const float* c = g_desc.screen_crop;
++    if (size <= 0 || c[2] <= 0.0f || c[3] <= 0.0f) return ScreenGeometry::make(w, h, g_desc.display_aspect);
++    const float aspect = (g_desc.display_aspect > 0.0f ? g_desc.display_aspect : (float)w / (float)h) * c[2] / c[3];
++    return ScreenGeometry::cropped(w, h, c[0], c[1], c[2], c[3], size == 1 && aspect * 240.0f < 400.0f ? aspect * 240.0f : 400.0f);
++}
++rt64_3ds::ScreenGeometry rt64_3ds::screen_geometry() { return screen_geometry((int)g_desc.vi_width, (int)g_desc.vi_height, settings().screen_size); }
+ rt64_3ds::Settings& rt64_3ds::settings() { return g_settings; }
+ const rt64_3ds::FrameStats& rt64_3ds::stats() { return g_stats; }
+ rt64_3ds::FrameStats& rt64_3ds::mutable_stats() { return g_stats; }
+diff --git a/src/renderer/rt64_3ds_context.cpp b/src/renderer/rt64_3ds_context.cpp
+index 3e9303a..3a602f5 100644
+--- a/src/renderer/rt64_3ds_context.cpp
++++ b/src/renderer/rt64_3ds_context.cpp
+@@ -1493,7 +1493,8 @@ private:
+             // rt64_3ds::ScreenGeometry).
+             apply_geometry(rt64_3ds::screen_geometry());
+             read_geo_ = geo_;
+-            interp_.set_screen(geo_);
++            read_size_ = size_ = rt64_3ds::settings().screen_size;
++            interp_.set_screen(geo_, size_);
+         }
+         {
+             // The perspective groups the game's rules place as world: their
+@@ -1557,7 +1558,7 @@ private:
+         // The game's frame sits centred on the 400 px wide screen, scaled to
+         // its height (DK64's 320x240: x -40..360). Everything arrives in N64
+         // screen pixels with y growing downward: bottom edge = h, top = 0.
+-        Mtx_OrthoTilt(&proj_, -geo_.x0, (float)geo_.w + geo_.x0, (float)geo_.h, 0.0f, 0.0f, 1.0f, true);
++        Mtx_OrthoTilt(&proj_, -geo_.x0, geo_.wide_w - geo_.x0, geo_.y0 + geo_.high_h, geo_.y0, 0.0f, 1.0f, true);
+         bottom_geometry();
+         C3D_DepthMap(true, -1.0f, 0.0f);
+         C3D_CullFace(GPU_CULL_NONE);
+@@ -3046,7 +3047,7 @@ private:
+                 minx = std::min(minx, v.x / v.w); maxx = std::max(maxx, v.x / v.w);
+                 miny = std::min(miny, v.y / v.w); maxy = std::max(maxy, v.y / v.w);
+             }
+-            if (minx > -geo_.x0 + 0.5f || maxx < (float)geo_.w + geo_.x0 - 0.5f || miny > 0.5f || maxy < (float)geo_.h - 0.5f) return -1;
++            if (minx > -geo_.x0 + 0.5f || maxx < geo_.wide_w - geo_.x0 - 0.5f || miny > geo_.y0 + 0.5f || maxy < geo_.y0 + geo_.high_h - 0.5f) return -1;
+             if (sf.on) {
+                 if (i >= classes_.size() || classes_[i] == kReticle || classes_[i] >= kImageDepth) return -1;
+                 for (int eye = 1; eye >= -1; eye -= 2) {
+@@ -3078,8 +3079,8 @@ private:
+         ghost_a_ = c * (1.0f - f);
+         const float b = (0.5f - 0.5f * c) * (1.0f - f) + f;
+         const uint8_t bb = (uint8_t)(b * 255.0f + 0.5f);
+-        const float l = -geo_.x0, r = (float)geo_.w + geo_.x0, bot = (float)geo_.h;
+-        const float xs[6] = { l, r, r, l, r, l }, ys[6] = { 0, 0, bot, 0, bot, bot };
++        const float l = -geo_.x0, r = geo_.wide_w - geo_.x0, top = geo_.y0, bot = geo_.y0 + geo_.high_h;
++        const float xs[6] = { l, r, r, l, r, l }, ys[6] = { top, top, bot, top, bot, bot };
+         for (int i = 0; i < 6; i++) {
+             q[i] = GpuVertex{ xs[i], ys[i], 0.0f, 1.0f, 0.0f, 0.0f, bb, bb, bb, 255 };
+         }
+@@ -4285,7 +4286,7 @@ public:
+         grid_cols_ = std::min((geo_.w + grid_bx_ - 1) / grid_bx_, kGridColsMax);
+         grid_rows_ = std::min((geo_.h + grid_by_ - 1) / grid_by_, kGridRowsMax);
+         for (float& z : depth_grid_) z = 1.0f;
+-        Mtx_OrthoTilt(&proj_, -geo_.x0, (float)geo_.w + geo_.x0, (float)geo_.h, 0.0f, 0.0f, 1.0f, true);
++        Mtx_OrthoTilt(&proj_, -geo_.x0, geo_.wide_w - geo_.x0, geo_.y0 + geo_.high_h, geo_.y0, 0.0f, 1.0f, true);
+         bottom_geometry();
+         fprintf(stderr, "rt64-3ds: game frame %dx%d, x%.3f (across x%.3f), %.1f-unit margins, depth grid %dx%d of %dx%d px\n",
+                 geo_.w, geo_.h, geo_.scale, geo_.scale_x, geo_.x0, grid_cols_, grid_rows_, grid_bx_, grid_by_);
+@@ -4310,9 +4311,11 @@ public:
+         const bool interlaced = desc.vi_interlaced_height != 0 && (vi.VI_STATUS_REG & 0x40) != 0 &&
+                                 (stride == (uint32_t)visible * 2 || (vi.VI_Y_SCALE_REG & 0xFFF) == 0x800);
+         const int h = interlaced ? (int)desc.vi_interlaced_height : (int)desc.vi_height;
+-        if (visible == read_geo_.w && h == read_geo_.h) return;
+-        read_geo_ = rt64_3ds::ScreenGeometry::make(visible, h, desc.display_aspect);
+-        interp_.set_screen(read_geo_);
++        const int size = rt64_3ds::settings().screen_size;
++        if (visible == read_geo_.w && h == read_geo_.h && size == read_size_) return;
++        read_size_ = size;
++        read_geo_ = rt64_3ds::screen_geometry(visible, h, size);
++        interp_.set_screen(read_geo_, size);
+         fprintf(stderr, "rt64-3ds: VI scanout: stride %u, h %u..%u, x_scale 0x%03X, status %08X: lists read at %dx%d from here\n",
+                 (unsigned)stride, (unsigned)h_lo, (unsigned)h_hi, (unsigned)x_scale, (unsigned)vi.VI_STATUS_REG, read_geo_.w, read_geo_.h);
+     }
+@@ -4341,14 +4344,16 @@ public:
+         }
+     }
+     uint32_t vi_width_logged_ = 0;
++    int read_size_ = 0, size_ = 0;              // Settings::screen_size the lists are read / shown at
+     uint32_t dbg_tasks_ = 0;
+     int frame_trace_first_ = 0, frame_trace_count_ = 0;    // dbg_frame_trace_from / _count
+     // On the gfx thread, before anything of this list is placed: the
+     // geometry it was read at.
+     void apply_frame_geometry() {
+         frame_resized_ = false;
+-        if (frame_.frame_w == 0 || (frame_.frame_w == geo_.w && frame_.frame_h == geo_.h)) return;
+-        apply_geometry(rt64_3ds::ScreenGeometry::make(frame_.frame_w, frame_.frame_h, rt64_3ds::render_desc().display_aspect));
++        if (frame_.frame_w == 0 || (frame_.frame_w == geo_.w && frame_.frame_h == geo_.h && frame_.screen_size == size_)) return;
++        size_ = frame_.screen_size;
++        apply_geometry(rt64_3ds::screen_geometry(frame_.frame_w, frame_.frame_h, size_));
+         frame_resized_ = true;
+     }
+     int draw_lo_ = 0, draw_hi_ = 1 << 30;       // dbg_draw_first / _last
+diff --git a/src/renderer/rt64_3ds_dl.cpp b/src/renderer/rt64_3ds_dl.cpp
+index d30d6c4..0d987d6 100644
+--- a/src/renderer/rt64_3ds_dl.cpp
++++ b/src/renderer/rt64_3ds_dl.cpp
+@@ -1072,7 +1072,7 @@ struct Interpreter::Impl {
+     bool cull_dl_test(int v0, int vn) {
+         if (!cull_dl || skim || cur_rtt >= 0 || v0 < 0 || vn < v0 || vn >= kMaxVerts) return false;
+         const float sx = 0.25f * (float)screen_w, sy = 0.25f * (float)screen_h;
+-        const float x_lo = -geo.x0 - sx, x_hi = (float)screen_w + geo.x0 + sx, y_lo = -sy, y_hi = (float)screen_h + sy;
++        const float x_lo = -geo.stretch_margin() - sx, x_hi = (float)screen_w + geo.stretch_margin() + sx, y_lo = -sy, y_hi = (float)screen_h + sy;
+         enum : uint32_t { kNegX = 1, kPosX = 2, kNegY = 4, kPosY = 8, kNear = 16, kAll = 31 };
+         uint32_t all = kAll;
+         for (int i = v0; i <= vn && all != 0; i++) {
+@@ -2409,7 +2409,7 @@ struct Interpreter::Impl {
+     void image_uv(uint32_t base, const TexDesc& d, float u, float v, float& su, float& sv, bool stretch) const {
+         uint32_t texel = (d.addr - base) / 2;
+         float x0 = (float)(texel % (uint32_t)screen_w), y0 = (float)(texel / (uint32_t)screen_w);
+-        float nx = stretch ? (x0 + u) * stretch_k() - geo.x0 : x0 + u;   // N64 x on the wide screen
++        float nx = stretch ? (x0 + u) * stretch_k() - geo.stretch_margin() : x0 + u;   // N64 x on the wide screen
+         float sx = geo.screen_x(nx);                                       // screen pixel, 0..400
+         float sy = geo.screen_y(y0 + v);
+         su = 240.0f - sy;
+@@ -2994,10 +2994,10 @@ struct Interpreter::Impl {
+     // N64 x range is -x0..w+x0 (-40..360 for DK64's 320); "none" keeps the
+     // 4:3 placement.
+     float origin_x(uint32_t origin) const {
+-        switch (origin) { case 0x000: return -geo.x0; case 0x200: return (float)screen_w * 0.5f; case 0x400: return (float)screen_w + geo.x0; default: return 0.0f; }
++        switch (origin) { case 0x000: return -geo.stretch_margin(); case 0x200: return (float)screen_w * 0.5f; case 0x400: return (float)screen_w + geo.stretch_margin(); default: return 0.0f; }
+     }
+     float origin_shift(uint32_t origin) const {
+-        switch (origin) { case 0x000: return -geo.x0; case 0x400: return geo.x0; default: return 0.0f; }
++        switch (origin) { case 0x000: return -geo.stretch_margin(); case 0x400: return geo.stretch_margin(); default: return 0.0f; }
+     }
+     // An origin's place in the frame (RT64's movedFromOrigin: origin /
+     // G_EX_ORIGIN_RIGHT of the width); none for G_EX_ORIGIN_NONE.
+@@ -3034,8 +3034,9 @@ struct Interpreter::Impl {
+     // 4:3; here the default is the squeezed placement (0..w centred, the
+     // screen spanning -x0..w+x0) and STRETCH content is spread out. Origins
+     // only anchor squeezed content, so stretched content ignores them.
+-    float stretch_k() const { return geo.wide_w / (float)screen_w; }
+-    float stretch_x(float x) const { return x * stretch_k() - geo.x0; }
++    int screen_size = 0;                // Settings::screen_size the lists are read at
++    float stretch_k() const { return 1.0f + 2.0f * geo.stretch_margin() / (float)screen_w; }
++    float stretch_x(float x) const { return x * stretch_k() - geo.stretch_margin(); }
+     static constexpr uint8_t kAspectStretch = 1, kAspectAdjust = 2;
+     bool proj_stretch() const { return proj_aspects[proj_group_depth] == kAspectStretch; }
+     // A scissor still in 4:3 space goes wide with stretched content; one set
+@@ -3857,6 +3858,7 @@ void Interpreter::note_vi_origin(uint32_t origin) {
+ 
+ bool Interpreter::run(uint32_t data_ptr, FrameRecord& out) {
+     out.frame_w = (uint16_t)impl_->screen_w;
++    out.screen_size = impl_->screen_size;
+     out.frame_h = (uint16_t)impl_->screen_h;
+     Interp* ip = impl_->ip;
+     if (ip != nullptr) {
+@@ -3952,6 +3954,7 @@ bool Interpreter::build_inbetween(const FrameRecord& real, FrameRecord& o, uint3
+     o.snapshot_request = false;
+     o.snapshot_store = 0;
+     o.color_image = real.color_image; o.color_width = real.color_width; o.depth_image = real.depth_image;
++    o.screen_size = real.screen_size;
+     o.frame_w = real.frame_w; o.frame_h = real.frame_h;
+     o.has_cam = real.has_cam; o.cam_is_world = real.cam_is_world;
+     memcpy(o.cam, real.cam, sizeof(o.cam));
+@@ -4329,9 +4332,10 @@ void Interpreter::set_scissor_edge_slack(int px) { impl_->scissor_slack = px; }
+ void Interpreter::set_merge_rect_slices(bool on) { impl_->merge_rect_slices = on; }
+ void Interpreter::set_hud_camera_id(uint32_t id) { impl_->hud_camera_id = id; }
+ void Interpreter::set_merge_image_tiles(bool on) { impl_->image_tiles = on; }
+-void Interpreter::set_screen(const ScreenGeometry& geo) {
++void Interpreter::set_screen(const ScreenGeometry& geo, int size) {
+     impl_->geo = geo;
+-    g_screen_cull_x0 = geo.x0;
++    impl_->screen_size = size;
++    g_screen_cull_x0 = geo.stretch_margin();
+     impl_->screen_w = geo.w;
+     impl_->screen_h = geo.h;
+     const int16_t full[4] = { 0, 0, (int16_t)geo.w, (int16_t)geo.h };
+diff --git a/src/renderer/rt64_3ds_dl.h b/src/renderer/rt64_3ds_dl.h
+index 15b7255..c4da07d 100644
+--- a/src/renderer/rt64_3ds_dl.h
++++ b/src/renderer/rt64_3ds_dl.h
+@@ -134,7 +134,7 @@ public:
+     void set_unify_world_depth(bool on);
+     // Where the game's frame sits on the top screen (RenderDesc::vi_width
+     // and vi_height): origins, stretching, clipping and frame copies follow it.
+-    void set_screen(const ScreenGeometry& geo);
++    void set_screen(const ScreenGeometry& geo, int size = 0);
+     // RenderDesc::fix_rect_lr and merge_rect_slices (rectangle edges and
+     // widescreen detection as the desktop fork has them; both off by default).
+     void set_fix_rect_lr(bool on);
+diff --git a/src/renderer/rt64_3ds_record.h b/src/renderer/rt64_3ds_record.h
+index ed06e4f..a83649f 100644
+--- a/src/renderer/rt64_3ds_record.h
++++ b/src/renderer/rt64_3ds_record.h
+@@ -198,6 +198,7 @@ struct FrameRecord {
+     bool snapshot_request = false;      // copy the last presented frame before drawing this one
+     uint8_t snapshot_store = 0;         // ... into which snapshot slots (bits; TexDesc::snap_slot)
+     uint32_t color_image = 0, color_width = 0, depth_image = 0;
++    int screen_size = 0;                // Settings::screen_size it was read at
+     uint16_t frame_w = 0, frame_h = 0;  // the frame size the list was read at (RenderDesc::frame_sizes); 0 = the fixed one
+     bool has_cam = false;               // a perspective projection was loaded this frame
+     // gEXSetViewMatrixFloat's translation, its first on the screen this frame
+@@ -241,6 +242,7 @@ struct FrameRecord {
+         std::swap(snapshot_store, o.snapshot_store);
+         std::swap(color_image, o.color_image);
+         std::swap(color_width, o.color_width);
++        std::swap(screen_size, o.screen_size);
+         std::swap(frame_w, o.frame_w);
+         std::swap(frame_h, o.frame_h);
+         std::swap(depth_image, o.depth_image);
+diff --git a/src/renderer/rt64_3ds_types.h b/src/renderer/rt64_3ds_types.h
+index d94db75..8b73466 100644
+--- a/src/renderer/rt64_3ds_types.h
++++ b/src/renderer/rt64_3ds_types.h
+@@ -59,12 +59,16 @@ constexpr uint32_t kRdramMask = rdram_pot(kRdramBytes) - 1;
+ // 292x216 scale 10/9 and 34-unit margins. A display aspect (RenderDesc::
+ // display_aspect) shows the frame that wide whatever its pixels: a 320x480
+ // frame at 4:3 has scale 1/2 down and 1 across.
++// A crop (RenderDesc::screen_crop) puts only the picture inside the game's own
++// black border on the screen: x0 is then negative, and y0 the rows cut above.
+ struct ScreenGeometry {
+     int w = 320, h = 240;          // the N64 frame, N64 pixels
+     float scale = 1.0f;            // screen pixels per N64 pixel (down; across too with square pixels)
+     float scale_x = 1.0f;          // ... across
+     float x0 = 40.0f;              // N64 units from the screen's left edge to N64 x = 0
+     float wide_w = 400.0f;         // N64 units across the whole screen: w + 2 * x0
++    float y0 = 0.0f;               // N64 y at the screen's top edge
++    float high_h = 240.0f;         // N64 units down the whole screen
+     static ScreenGeometry make(int w, int h, float aspect = 0.0f) {
+         ScreenGeometry g;
+         g.w = w > 0 ? w : 320;
+@@ -74,10 +78,27 @@ struct ScreenGeometry {
+         g.scale_x = aspect > 0.0f ? shown_w / (float)g.w : g.scale;
+         g.wide_w = 400.0f / g.scale_x;
+         g.x0 = (g.wide_w - (float)g.w) * 0.5f;
++        g.high_h = (float)g.h;
+         return g;
+     }
++    // The part of the frame at (cx, cy), cw x ch (fractions of the frame),
++    // at the screen's full height; as wide as `shown_w` screen pixels.
++    static ScreenGeometry cropped(int w, int h, float cx, float cy, float cw, float ch, float shown_w) {
++        ScreenGeometry g;
++        g.w = w > 0 ? w : 320;
++        g.h = h > 0 ? h : 240;
++        g.high_h = ch * (float)g.h;
++        g.y0 = cy * (float)g.h;
++        g.scale = 240.0f / g.high_h;
++        g.scale_x = shown_w / (cw * (float)g.w);
++        g.wide_w = 400.0f / g.scale_x;
++        g.x0 = (g.wide_w - cw * (float)g.w) * 0.5f - cx * (float)g.w;
++        return g;
++    }
++    // Full-width pictures reach over the margins; a crop leaves them as they are.
++    float stretch_margin() const { return x0 > 0.0f ? x0 : 0.0f; }
+     float screen_x(float n64_x) const { return (n64_x + x0) * scale_x; }
+-    float screen_y(float n64_y) const { return n64_y * scale; }
++    float screen_y(float n64_y) const { return (n64_y - y0) * scale; }
+ };
+ 
+ }   // namespace rt64_3ds
+-- 
+2.43.0
+

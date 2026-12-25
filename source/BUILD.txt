@@ -1,0 +1,23 @@
+40 Winks 3DS v0.4 build (Linux). No ROM and no code made from it is here.
+
+Libraries (lib/ in the port's folder)
+1. lib/N64ModernRuntime = N64Recomp/N64ModernRuntime cdf5abb --recursive
+   lib/rt64-3ds = oneup03/rt64-3ds 7cfc856 --recursive
+2. lib/rt64-3ds/nmr-patches/apply.sh <abs path of lib/N64ModernRuntime>
+3. In N64ModernRuntime: git am patches/1080-nmr/*.patch, then patches/N64ModernRuntime/*.patch
+4. In rt64-3ds: git am patches/1080-rt64-3ds/ in this order: 0001-Blast-Corps, 0002 ... 0008, 0001-A-wrapping,
+   0001-Audio, 0001-Quit; then patches/rt64-3ds/*.patch
+5. Build N64Recomp and RSPRecomp from lib/N64ModernRuntime/N64Recomp.
+
+Game code
+6. The ROM (md5 8c3e4fe5f6b2d37c66a71097e8b1c72a) as rom.z64 in the port's folder.
+7. N64RECOMP=<folder of the two tools> tools/generate.sh   (-> build/RecompiledFuncs, build/rsp)
+8. export DEVKITPRO DEVKITARM; cmake -S platform/3ds -B build-3ds -G Ninja -DCMAKE_BUILD_TYPE=Release
+   -DCMAKE_TOOLCHAIN_FILE=<abs>/lib/rt64-3ds/cmake/devkitARM-3ds.cmake -DPICASSO_EXE -DBIN2S_EXE -DSMDHTOOL_EXE
+   -DTDSXTOOL_EXE -DBANNERTOOL_EXE -DMAKEROM_EXE ; cmake --build build-3ds (and --target Winks3DS_cia)
+
+Tests
+- tools/CMakeLists.txt: PC build with no picture (tools/main_host.cpp has its environment variables).
+- -DWINKS_TEST_WARP=ON: sdmc:/3ds/40Winks/warp.txt lists "<level> <seconds>"; level 100 opens the save screen.
+- tools/autotest-to-gameplay.txt: as sdmc:/3ds/40Winks/AUTOTEST.TXT it plays from the title to the first room.
+Licences: GPL-3.0 as a whole; the sound code in patches/1080-rt64-3ds/0005 is GPL-2.0-or-later (mupen64plus-rsp-hle).

@@ -1,0 +1,37 @@
+From caab8e07814ef0463e5ab4c31a85901aa471cc00 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 02:15:09 +0000
+Subject: [PATCH 1/3] follow_vi: an interlaced frame named by the VI's Y scale
+ (40 Winks' 320x480 menus)
+
+---
+ src/renderer/rt64_3ds_context.cpp | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/renderer/rt64_3ds_context.cpp b/src/renderer/rt64_3ds_context.cpp
+index 4fc0833..3e9303a 100644
+--- a/src/renderer/rt64_3ds_context.cpp
++++ b/src/renderer/rt64_3ds_context.cpp
+@@ -4295,7 +4295,8 @@ public:
+     // active line ((h_end - h_start) output pixels at X_SCALE's 2.10
+     // framebuffer pixels each); the height vi_height, or
+     // vi_interlaced_height while the VI interlaces (serrate) a framebuffer
+-    // whose stride is two of its lines. A VI that shows nothing usable
++    // whose stride is two of its lines, or steps two lines for each it shows
++    // (Y_SCALE 2.0: 40 Winks' 320x480 menus). A VI that shows nothing usable
+     // (osViBlack, no mode set yet) keeps the size. The interpreter reads
+     // the list at it; the replay places the frame as the list recorded
+     // (apply_frame_geometry).
+@@ -4306,7 +4307,8 @@ public:
+         if (stride < 8 || h_lo >= h_hi || x_scale == 0) return;
+         const int visible = (int)(((h_hi - h_lo) * x_scale + 512) >> 10);
+         if (visible < 64 || visible > 800) return;
+-        const bool interlaced = desc.vi_interlaced_height != 0 && (vi.VI_STATUS_REG & 0x40) != 0 && stride == (uint32_t)visible * 2;
++        const bool interlaced = desc.vi_interlaced_height != 0 && (vi.VI_STATUS_REG & 0x40) != 0 &&
++                                (stride == (uint32_t)visible * 2 || (vi.VI_Y_SCALE_REG & 0xFFF) == 0x800);
+         const int h = interlaced ? (int)desc.vi_interlaced_height : (int)desc.vi_height;
+         if (visible == read_geo_.w && h == read_geo_.h) return;
+         read_geo_ = rt64_3ds::ScreenGeometry::make(visible, h, desc.display_aspect);
+-- 
+2.43.0
+
