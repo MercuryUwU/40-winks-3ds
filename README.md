@@ -92,7 +92,6 @@ Everything needed to build it is in [source](source). [BUILD.txt](source/BUILD.t
 ## More 3DS ports
 
 - [Beetle Adventure Racing! (N64)](https://github.com/MercuryUwU/beetle-adventure-racing-3ds)
-- [Ogre Battle 64: Person of Lordly Caliber (N64)](https://github.com/MercuryUwU/ogre-battle-64-3ds)
 - [Quest 64 (N64)](https://github.com/MercuryUwU/quest-64-3ds)
 - [Blast Corps (N64)](https://github.com/MercuryUwU/blast-corps-3ds)
 - [Hybrid Heaven (N64)](https://github.com/MercuryUwU/hybrid-heaven-3ds)
